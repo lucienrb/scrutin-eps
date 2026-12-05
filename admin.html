@@ -28,7 +28,7 @@
       </p>
 
       <div id="adminConfigAlert" class="hidden mt-4 p-3 rounded-lg bg-amber-50 border border-amber-300 text-left text-xs text-amber-900">
-        <strong>Configuration en attente :</strong> Renseignez votre <code class="bg-amber-100 px-1 rounded">firebaseConfig</code> et votre <code class="bg-amber-100 px-1 rounded">ADMIN_EMAIL</code> dans <code class="bg-amber-100 px-1 rounded">public/firebase-config.js</code>.
+        <strong>Configuration en attente :</strong> Renseignez votre <code class="bg-amber-100 px-1 rounded">firebaseConfig</code> et votre <code class="bg-amber-100 px-1 rounded">ADMIN_EMAIL</code> dans <code class="bg-amber-100 px-1 rounded">firebase-config.js</code>.
       </div>
 
       <div id="authErrorBox" class="hidden mt-4 p-3 rounded-lg bg-rose-50 border border-rose-300 text-xs text-rose-700 font-medium"></div>
@@ -221,7 +221,7 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch
+      getFirestore, doc, setDoc, onSnapshot, collection, writeBatch
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { firebaseConfig, ADMIN_EMAIL, isFirebaseConfigured } from "./firebase-config.js";
 
@@ -402,31 +402,47 @@
     }
 
     document.getElementById("btnRunSim").onclick = async () => {
+      const btn = document.getElementById("btnRunSim");
       const n = Math.max(112, Math.min(140, Number(document.getElementById("simCountInput").value) || 126));
       if (offlineMode || !db) {
         generateLocalSimulation(n);
         return;
       }
-      const batch = writeBatch(db);
-      const trendAcc = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, 0]));
+      btn.disabled = true;
+      btn.textContent = "Envoi...";
+      try {
+        const batch = writeBatch(db);
+        const trendAcc = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, 0]));
 
-      for (let i = 1; i <= n; i++) {
-        const id = `sim_${String(i).padStart(3, "0")}`;
-        const voeux = buildRandomBallot();
-        voeux.slice(0, 3).forEach(c => trendAcc[c]++);
-        batch.set(doc(db, "votes", id), {
-          nom: `ELEVE_${String(i).padStart(3, "0")}`,
-          prenom: "Test",
-          classe: CLASSES_LYCEE[(i - 1) % CLASSES_LYCEE.length],
-          voeux,
-          isSim: true,
-          createdAt: Date.now()
+        allVotes.filter(v => !v.isSim).forEach(v => {
+          (v.voeux || []).slice(0, 3).forEach(c => {
+            if (trendAcc[c] !== undefined) trendAcc[c]++;
+          });
         });
+
+        for (let i = 1; i <= n; i++) {
+          const id = `sim_${String(i).padStart(3, "0")}`;
+          const voeux = buildRandomBallot();
+          voeux.slice(0, 3).forEach(c => trendAcc[c]++);
+          batch.set(doc(db, "votes", id), {
+            nom: `ELEVE_${String(i).padStart(3, "0")}`,
+            prenom: "Test",
+            classe: CLASSES_LYCEE[(i - 1) % CLASSES_LYCEE.length],
+            voeux,
+            isSim: true,
+            createdAt: Date.now()
+          });
+        }
+        SOUS_CHAMPS.forEach(s => {
+          batch.set(doc(db, "tendances_anonymes", s.code), { count: trendAcc[s.code] });
+        });
+        await batch.commit();
+      } catch (err) {
+        alert("Erreur lors de la simulation : " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Simuler N";
       }
-      SOUS_CHAMPS.forEach(s => {
-        batch.set(doc(db, "tendances_anonymes", s.code), { count: trendAcc[s.code] });
-      });
-      await batch.commit();
     };
 
     document.getElementById("btnPurgeSim").onclick = async () => {
@@ -437,16 +453,21 @@
       }
       const simDocs = allVotes.filter(v => v.isSim);
       if (simDocs.length === 0) return;
-      const batch = writeBatch(db);
-      simDocs.forEach(v => batch.delete(doc(db, "votes", v.id)));
-      // Recalcul des compteurs avec les vrais votes restants
-      const realVotes = allVotes.filter(v => !v.isSim);
-      const trendAcc = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, 0]));
-      realVotes.forEach(v => v.voeux.slice(0, 3).forEach(c => trendAcc[c]++));
-      SOUS_CHAMPS.forEach(s => {
-        batch.set(doc(db, "tendances_anonymes", s.code), { count: trendAcc[s.code] });
-      });
-      await batch.commit();
+      try {
+        const batch = writeBatch(db);
+        simDocs.forEach(v => batch.delete(doc(db, "votes", v.id)));
+        const realVotes = allVotes.filter(v => !v.isSim);
+        const trendAcc = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, 0]));
+        realVotes.forEach(v => (v.voeux || []).slice(0, 3).forEach(c => {
+          if (trendAcc[c] !== undefined) trendAcc[c]++;
+        }));
+        SOUS_CHAMPS.forEach(s => {
+          batch.set(doc(db, "tendances_anonymes", s.code), { count: trendAcc[s.code] });
+        });
+        await batch.commit();
+      } catch (err) {
+        alert("Erreur lors de la purge des tests : " + err.message);
+      }
     };
 
     // =========================================================================
@@ -516,7 +537,17 @@
             allVotes = allVotes.filter(x => x.id !== id);
             refreshDashboard();
           } else {
-            await deleteDoc(doc(db, "votes", id));
+            const batch = writeBatch(db);
+            batch.delete(doc(db, "votes", id));
+            const remaining = allVotes.filter(x => x.id !== id);
+            const trendAcc = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, 0]));
+            remaining.forEach(v => (v.voeux || []).slice(0, 3).forEach(c => {
+              if (trendAcc[c] !== undefined) trendAcc[c]++;
+            }));
+            SOUS_CHAMPS.forEach(s => {
+              batch.set(doc(db, "tendances_anonymes", s.code), { count: trendAcc[s.code] });
+            });
+            await batch.commit();
           }
         };
       });
@@ -593,12 +624,6 @@
     function evaluateSessionVector(students, kVec) {
       const N = students.length;
       const M = SOUS_CHAMPS.length; // 10
-      // Nœuds :
-      // 0 = Source
-      // 1..N = Élèves
-      // N+1 .. N+5N = (Élève i, Champ g)
-      // N+5N+1 .. N+5N+10 = Sous-champs
-      // N+5N+11 = Puits
       const SRC = 0;
       const STU_OFFSET = 1;
       const GRP_OFFSET = 1 + N;
@@ -630,16 +655,13 @@
         const minCap = 28 * k;
         const extraCap = 7 * k;
         totalMinReq += minCap;
-        // Arête obligatoire pour garantir >= 28 par classe ouverte
         mcmf.addEdge(SUB_OFFSET + j, SNK, minCap, -BIG_M);
-        // Arête tampon jusqu'à 35 par classe ouverte
         mcmf.addEdge(SUB_OFFSET + j, SNK, extraCap, 0);
       }
 
       const res = mcmf.solve(SRC, SNK, 3 * N);
       if (res.flow !== 3 * N) return null;
 
-      // Vérification que chaque sous-groupe ouvert a bien reçu >= 28 * k_j élèves
       const subCounts = new Array(M).fill(0);
       const studentAssignments = Array.from({ length: N }, () => []);
 
@@ -674,7 +696,6 @@
         return { error: `Effectif actuel : ${N} élèves. Pour ouvrir 12 classes entre 28 et 35 élèves, il faut entre 112 et 140 inscrits.` };
       }
 
-      // 1. Calculer le score de popularité pondéré pour initialiser les 12 sessions
       const scores = SOUS_CHAMPS.map((sub, idx) => {
         let sc = 0;
         students.forEach(st => {
@@ -684,7 +705,6 @@
         return { idx, code: sub.code, maxSessions: sub.maxSessions, sc };
       });
 
-      // Initialisation gloutonne de 12 sessions respectant les quotas maxSessions et max 4 sessions par Champ
       const kVec = new Array(10).fill(0);
       const champSessions = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
       const maxPerChamp = Math.floor(N / 28);
@@ -710,7 +730,6 @@
 
       let bestSol = evaluateSessionVector(students, kVec);
 
-      // Recherche locale (échange de sessions +1 / -1) pour minimiser le coût de préférence
       let improved = true;
       let guard = 0;
       while (improved && guard < 40) {
@@ -737,14 +756,12 @@
         return { error: "Aucune configuration à 12 classes valide trouvée pour ce jeu de bulletins." };
       }
 
-      // Découpage équilibré des effectifs de chaque sous-champ en k_j classes entre 28 et 35
       const classesOut = [];
       for (let j = 0; j < 10; j++) {
         const k = bestSol.kVec[j];
         if (k === 0) continue;
         const sub = SOUS_CHAMPS[j];
 
-        // Récupérer tous les élèves affectés à ce sous-champ, triés par meilleur rang de vœu
         const enrolled = [];
         students.forEach((st, i) => {
           const found = bestSol.studentAssignments[i].find(a => a.code === sub.code);
@@ -797,7 +814,6 @@
       lastSolution = res;
       document.getElementById("btnExportCSV").disabled = false;
 
-      // Calcul des statistiques de satisfaction
       let top3Count = 0;
       let totalAssignments = 0;
       res.solution.studentAssignments.forEach(list => {
