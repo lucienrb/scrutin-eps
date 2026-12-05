@@ -191,7 +191,15 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import {
+      initializeAuth,
+      indexedDBLocalPersistence,
+      browserLocalPersistence,
+      browserSessionPersistence,
+      inMemoryPersistence,
+      signInAnonymously,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
       getFirestore, doc, setDoc, onSnapshot, collection, runTransaction, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -225,7 +233,18 @@
     let isPollOpen = true;
     let hasVoted = false;
     let currentUser = null;
+    let auth = null;
     let db = null;
+
+    function safeStorageGet(key) {
+      try { return localStorage.getItem(key); } catch (_) { return null; }
+    }
+    function safeStorageSet(key, val) {
+      try { localStorage.setItem(key, val); } catch (_) {}
+    }
+    function safeStorageRemove(key) {
+      try { localStorage.removeItem(key); } catch (_) {}
+    }
 
     const statusBadge = document.getElementById("statusBadge");
     const configWarning = document.getElementById("configWarning");
@@ -505,32 +524,54 @@
       }
 
       const app = initializeApp(firebaseConfig);
-      const auth = getAuth(app);
+      auth = initializeAuth(app, {
+        persistence: [
+          indexedDBLocalPersistence,
+          browserLocalPersistence,
+          browserSessionPersistence,
+          inMemoryPersistence
+        ]
+      });
       db = getFirestore(app);
 
-      await signInAnonymously(auth);
+      // 1. Écoute de l'état d'ouverture du scrutin
+      onSnapshot(doc(db, "config", "scrutin"), (snap) => {
+        isPollOpen = !snap.exists() || snap.data().ouvert !== false;
+        updateScreenVisibility();
+        renderAll();
+      });
 
-      onAuthStateChanged(auth, async (user) => {
+      // 2. Écoute des tendances anonymes en direct
+      onSnapshot(collection(db, "tendances_anonymes"), (snapshot) => {
+        snapshot.forEach(docSnap => {
+          if (trendCounts.hasOwnProperty(docSnap.id)) {
+            trendCounts[docSnap.id] = docSnap.data().count || 0;
+          }
+        });
+        renderTrends();
+      });
+
+      onAuthStateChanged(auth, (user) => {
         if (!user) return;
         currentUser = user;
+        updateScreenVisibility();
 
         const storageKey = "eps_vote_receipt_" + firebaseConfig.projectId;
-        const savedLocal = localStorage.getItem(storageKey);
+        const savedLocal = safeStorageGet(storageKey);
         if (savedLocal) {
           try {
             showReceipt(JSON.parse(savedLocal));
           } catch (_) {}
         }
 
-        // 0. Synchronisation temps réel du bulletin de l'élève :
-        // Si l'admin supprime ce vote, l'écran élève se réinitialise automatiquement !
+        // Synchronisation temps réel du bulletin de l'élève
         onSnapshot(doc(db, "votes", user.uid), (voteSnap) => {
           if (voteSnap.exists()) {
             const data = voteSnap.data();
-            localStorage.setItem(storageKey, JSON.stringify(data));
+            safeStorageSet(storageKey, JSON.stringify(data));
             showReceipt(data);
           } else {
-            localStorage.removeItem(storageKey);
+            safeStorageRemove(storageKey);
             if (hasVoted) {
               rankedChoices = [];
             }
@@ -542,24 +583,7 @@
           }
         });
 
-        // 1. Écoute de l'état d'ouverture du scrutin
-        onSnapshot(doc(db, "config", "scrutin"), (snap) => {
-          isPollOpen = !snap.exists() || snap.data().ouvert !== false;
-          updateScreenVisibility();
-          renderAll();
-        });
-
-        // 2. Écoute des tendances anonymes en direct
-        onSnapshot(collection(db, "tendances_anonymes"), (snapshot) => {
-          snapshot.forEach(docSnap => {
-            if (trendCounts.hasOwnProperty(docSnap.id)) {
-              trendCounts[docSnap.id] = docSnap.data().count || 0;
-            }
-          });
-          renderTrends();
-        });
-
-        // 3. Signal de présence anonyme
+        // Signal de présence anonyme
         const draftRef = doc(db, "live_drafts", user.uid);
         setDoc(draftRef, { active: true, updatedAt: Date.now() }).catch(() => {});
         onSnapshot(collection(db, "live_drafts"), (snapshot) => {
@@ -574,6 +598,13 @@
           liveVotersCount.textContent = Math.max(1, activeCount);
         });
       });
+
+      try {
+        await signInAnonymously(auth);
+      } catch (err) {
+        statusBadge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-200 border border-amber-400/30";
+        statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>Reconnexion requise</span>`;
+      }
     }
 
     btnSubmitVote.onclick = async () => {
@@ -599,7 +630,7 @@
         createdAt: Date.now()
       };
 
-      if (!db || !currentUser) {
+      if (!isFirebaseConfigured()) {
         showReceipt(payload);
         return;
       }
@@ -608,6 +639,14 @@
       btnSubmitVote.textContent = "Envoi en cours...";
 
       try {
+        if (!currentUser && auth) {
+          const cred = await signInAnonymously(auth);
+          currentUser = cred.user;
+        }
+        if (!db || !currentUser) {
+          throw new Error("AUTH_UNAVAILABLE");
+        }
+
         const voteRef = doc(db, "votes", currentUser.uid);
         await runTransaction(db, async (tx) => {
           const existing = await tx.get(voteRef);
@@ -634,11 +673,13 @@
         });
 
         setDoc(doc(db, "live_drafts", currentUser.uid), { active: false, updatedAt: Date.now() }).catch(() => {});
-        localStorage.setItem("eps_vote_receipt_" + firebaseConfig.projectId, JSON.stringify(payload));
+        safeStorageSet("eps_vote_receipt_" + firebaseConfig.projectId, JSON.stringify(payload));
         showReceipt(payload);
       } catch (err) {
         if (err.message === "ALREADY_VOTED") {
           showError("Un vote a déjà été enregistré depuis ce navigateur.");
+        } else if (err.message === "AUTH_UNAVAILABLE") {
+          showError("Connexion impossible depuis ce navigateur intégré. Appuyez sur ••• en haut à droite pour ouvrir dans Safari ou Chrome.");
         } else {
           showError("Impossible d'enregistrer le vote (le scrutin a peut-être été clôturé par l'enseignant).");
         }
