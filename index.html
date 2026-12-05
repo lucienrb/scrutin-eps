@@ -16,7 +16,7 @@
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
 
-  <!-- En-tête 100 % Élève (aucun accès ni lien d'administration ici) -->
+  <!-- En-tête 100 % Élève -->
   <header class="bg-indigo-900 text-white shadow-md">
     <div class="max-w-5xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -41,7 +41,7 @@
     <div id="configWarning" class="hidden bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg shadow-sm">
       <h2 class="font-bold text-amber-900 text-sm">Configuration Firebase requise</h2>
       <p class="text-xs text-amber-800 mt-1">
-        Le propriétaire du scrutin doit encore coller ses clés Firebase dans le fichier <code class="bg-amber-100 px-1 rounded">public/firebase-config.js</code> avant d'ouvrir le vote en ligne.
+        Le propriétaire du scrutin doit encore coller ses clés Firebase dans le fichier <code class="bg-amber-100 px-1 rounded">firebase-config.js</code> avant d'ouvrir le vote en ligne.
       </p>
     </div>
 
@@ -66,7 +66,7 @@
             <ol id="receiptList" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-sm"></ol>
           </div>
           <p class="text-xs text-emerald-700 mt-3">
-            Vous pouvez fermer cette page. Vos choix sont transmis de façon confidentielle à votre enseignant.
+            Vos choix sont verrouillés et transmis à votre enseignant. En cas d'erreur de saisie, demandez-lui de réinitialiser votre bulletin.
           </p>
         </div>
       </div>
@@ -78,7 +78,7 @@
       <!-- Colonne Gauche (2/3) : Formulaire de Vote -->
       <div class="lg:col-span-2 space-y-5">
 
-        <!-- Étape 1 : Identification (sans adresse e-mail) -->
+        <!-- Étape 1 : Identification -->
         <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
           <div class="flex items-center gap-2 mb-4">
             <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">1</span>
@@ -128,12 +128,10 @@
             </div>
           </div>
 
-          <!-- Bandeau d'instruction dynamique -->
           <div id="phaseBanner" class="mb-4 p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
             <strong>Étape A — Menu Idéal (Rangs #1 à #3) :</strong> Cliquez sur <strong>3 sous-champs issus de 3 Champs différents</strong> (1 seul choix autorisé par Champ dans le Top 3).
           </div>
 
-          <!-- Grille des 5 Champs -->
           <div id="champsGrid" class="space-y-3"></div>
         </section>
 
@@ -195,13 +193,10 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, doc, getDoc, setDoc, onSnapshot, collection, runTransaction, serverTimestamp
+      getFirestore, doc, setDoc, onSnapshot, collection, runTransaction, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js";
 
-    // =========================================================================
-    // RÉFÉRENTIEL DES 5 CHAMPS ET 10 SOUS-CHAMPS EPS
-    // =========================================================================
     const CHAMPS = [
       { id: "1", label: "Champ 1" },
       { id: "2", label: "Champ 2" },
@@ -225,16 +220,13 @@
 
     const SUB_MAP = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, s]));
 
-    // =========================================================================
-    // ÉTAT LOCAL DE L'INTERFACE ÉLÈVE
-    // =========================================================================
-    let rankedChoices = []; // Liste ordonnée de codes (jusqu'à 10)
+    let rankedChoices = [];
     let trendCounts = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, 0]));
     let isPollOpen = true;
+    let hasVoted = false;
     let currentUser = null;
     let db = null;
 
-    // Éléments DOM
     const statusBadge = document.getElementById("statusBadge");
     const configWarning = document.getElementById("configWarning");
     const closedBanner = document.getElementById("closedBanner");
@@ -251,9 +243,28 @@
     const liveTrendsList = document.getElementById("liveTrendsList");
     const liveVotersCount = document.getElementById("liveVotersCount");
 
-    // =========================================================================
-    // RENDU DE LA GRILLE DES 5 CHAMPS & DU CLASSEMENT
-    // =========================================================================
+    function updateScreenVisibility() {
+      if (hasVoted) {
+        votingLayout.classList.add("hidden");
+        closedBanner.classList.add("hidden");
+        alreadyVotedCard.classList.remove("hidden");
+        statusBadge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30";
+        statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>Vote enregistré</span>`;
+      } else if (!isPollOpen) {
+        alreadyVotedCard.classList.add("hidden");
+        votingLayout.classList.add("hidden");
+        closedBanner.classList.remove("hidden");
+        statusBadge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-500/20 text-rose-200 border border-rose-400/30";
+        statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span><span>Scrutin clôturé</span>`;
+      } else {
+        alreadyVotedCard.classList.add("hidden");
+        closedBanner.classList.add("hidden");
+        votingLayout.classList.remove("hidden");
+        statusBadge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30";
+        statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>Scrutin en direct</span>`;
+      }
+    }
+
     function getTop3Champs() {
       return new Set(rankedChoices.slice(0, 3).map(code => SUB_MAP[code].champ));
     }
@@ -263,7 +274,6 @@
       const inTop3Phase = rankedChoices.length < 3;
       const top3Champs = getTop3Champs();
 
-      // Mise à jour du bandeau pédagogique
       if (inTop3Phase) {
         phaseBanner.className = "mb-4 p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-900";
         phaseBanner.innerHTML = `<strong>Étape A — Menu Idéal (${rankedChoices.length}/3) :</strong> Sélectionnez <strong>3 activités dans 3 Champs différents</strong> (le binôme d'un Champ déjà choisi est verrouillé pendant le Top 3).`;
@@ -278,7 +288,6 @@
         btnAutoFill.classList.add("hidden");
       }
 
-      // Rendu des 5 Champs
       champsGrid.innerHTML = "";
       CHAMPS.forEach(ch => {
         const subs = SOUS_CHAMPS.filter(s => s.champ === ch.id);
@@ -339,7 +348,6 @@
         champsGrid.appendChild(card);
       });
 
-      // Rendu de la liste ordonnée (#1 à #10)
       if (rankedChoices.length === 0) {
         rankingList.innerHTML = `
           <div class="text-xs text-slate-400 italic py-4 text-center border border-dashed border-slate-200 rounded-lg">
@@ -381,7 +389,6 @@
         });
       }
 
-      // Activation du bouton de soumission
       const nomOk = document.getElementById("inputNom").value.trim().length > 0;
       const prenomOk = document.getElementById("inputPrenom").value.trim().length > 0;
       const classeOk = document.getElementById("inputClasse").value !== "";
@@ -453,9 +460,6 @@
       document.getElementById(id).addEventListener("change", renderAll);
     });
 
-    // =========================================================================
-    // RENDU DES TENDANCES ANONYMES EN DIRECT
-    // =========================================================================
     function renderTrends() {
       const maxVal = Math.max(35, ...Object.values(trendCounts));
       liveTrendsList.innerHTML = "";
@@ -478,13 +482,12 @@
     }
 
     function showReceipt(data) {
-      votingLayout.classList.add("hidden");
-      closedBanner.classList.add("hidden");
-      alreadyVotedCard.classList.remove("hidden");
+      hasVoted = true;
+      updateScreenVisibility();
       document.getElementById("receiptIdentity").textContent =
         `${data.prenom} ${data.nom} — ${data.classe}`;
       const list = document.getElementById("receiptList");
-      list.innerHTML = data.voeux.map((code, i) => `
+      list.innerHTML = (data.voeux || []).map((code, i) => `
         <li class="flex items-center gap-2 px-2.5 py-1.5 rounded bg-slate-50 border border-slate-200">
           <span class="font-bold text-indigo-700">#${i + 1}</span>
           <span>${SUB_MAP[code] ? SUB_MAP[code].nom : code}</span>
@@ -492,9 +495,6 @@
       `).join("");
     }
 
-    // =========================================================================
-    // CONNEXION FIREBASE ANONYME (SANS E-MAIL ÉLÈVE) & TEMPS RÉEL
-    // =========================================================================
     async function initFirebase() {
       if (!isFirebaseConfigured()) {
         configWarning.classList.remove("hidden");
@@ -508,34 +508,44 @@
       const auth = getAuth(app);
       db = getFirestore(app);
 
-      // Connexion anonyme automatique et invisible pour l'élève
       await signInAnonymously(auth);
 
       onAuthStateChanged(auth, async (user) => {
         if (!user) return;
         currentUser = user;
-        statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>Scrutin en direct</span>`;
 
-        // Vérifier si cet appareil a déjà voté
-        const savedLocal = localStorage.getItem("eps_vote_receipt_" + firebaseConfig.projectId);
+        const storageKey = "eps_vote_receipt_" + firebaseConfig.projectId;
+        const savedLocal = localStorage.getItem(storageKey);
         if (savedLocal) {
           try {
             showReceipt(JSON.parse(savedLocal));
           } catch (_) {}
         }
 
+        // 0. Synchronisation temps réel du bulletin de l'élève :
+        // Si l'admin supprime ce vote, l'écran élève se réinitialise automatiquement !
+        onSnapshot(doc(db, "votes", user.uid), (voteSnap) => {
+          if (voteSnap.exists()) {
+            const data = voteSnap.data();
+            localStorage.setItem(storageKey, JSON.stringify(data));
+            showReceipt(data);
+          } else {
+            localStorage.removeItem(storageKey);
+            if (hasVoted) {
+              rankedChoices = [];
+            }
+            hasVoted = false;
+            btnSubmitVote.textContent = "Valider et envoyer mon vote (10/10 requis)";
+            setDoc(doc(db, "live_drafts", user.uid), { active: true, updatedAt: Date.now() }).catch(() => {});
+            updateScreenVisibility();
+            renderAll();
+          }
+        });
+
         // 1. Écoute de l'état d'ouverture du scrutin
         onSnapshot(doc(db, "config", "scrutin"), (snap) => {
           isPollOpen = !snap.exists() || snap.data().ouvert !== false;
-          if (!isPollOpen && alreadyVotedCard.classList.contains("hidden")) {
-            votingLayout.classList.add("hidden");
-            closedBanner.classList.remove("hidden");
-            statusBadge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-500/20 text-rose-200 border border-rose-400/30";
-            statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span><span>Scrutin clôturé</span>`;
-          } else if (isPollOpen && alreadyVotedCard.classList.contains("hidden")) {
-            votingLayout.classList.remove("hidden");
-            closedBanner.classList.add("hidden");
-          }
+          updateScreenVisibility();
           renderAll();
         });
 
@@ -549,7 +559,7 @@
           renderTrends();
         });
 
-        // 3. Signal de présence anonyme (sans nom ni choix)
+        // 3. Signal de présence anonyme
         const draftRef = doc(db, "live_drafts", user.uid);
         setDoc(draftRef, { active: true, updatedAt: Date.now() }).catch(() => {});
         onSnapshot(collection(db, "live_drafts"), (snapshot) => {
@@ -566,9 +576,6 @@
       });
     }
 
-    // =========================================================================
-    // SOUMISSION DU VOTE VERS FIRESTORE
-    // =========================================================================
     btnSubmitVote.onclick = async () => {
       formError.classList.add("hidden");
       const nom = document.getElementById("inputNom").value.trim().toUpperCase();
@@ -593,7 +600,6 @@
       };
 
       if (!db || !currentUser) {
-        // Mode aperçu local sans Firebase
         showReceipt(payload);
         return;
       }
@@ -609,7 +615,6 @@
             throw new Error("ALREADY_VOTED");
           }
 
-          // Lecture des compteurs des 3 premiers choix pour incrémentation anonyme
           const top3 = rankedChoices.slice(0, 3);
           const trendRefs = top3.map(code => doc(db, "tendances_anonymes", code));
           const trendSnaps = await Promise.all(trendRefs.map(r => tx.get(r)));
@@ -628,7 +633,6 @@
           });
         });
 
-        // Désactiver le statut "en cours de saisie"
         setDoc(doc(db, "live_drafts", currentUser.uid), { active: false, updatedAt: Date.now() }).catch(() => {});
         localStorage.setItem("eps_vote_receipt_" + firebaseConfig.projectId, JSON.stringify(payload));
         showReceipt(payload);
