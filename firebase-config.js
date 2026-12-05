@@ -1,5 +1,5 @@
 export const firebaseConfig = {
-  apiKey: "AIzaSyD4bfUJEftqw-JjG7IL3s8tSuVsKXiEJDg",
+  apiKey: "AIzaSyAnfgRJL0E79cvwQ0KsuYuorokjCiIEgP8",
   authDomain: "scrutin-eps.firebaseapp.com",
   projectId: "scrutin-eps",
   storageBucket: "scrutin-eps.firebasestorage.app",
