@@ -17,10 +17,3 @@ export function isFirebaseConfigured() {
     !firebaseConfig.projectId.includes("VOTRE_PROJET")
   );
 }
-```[span_5](start_span)[span_5](end_span)[span_6](start_span)[span_6](end_span)
-
-4. Patiente 30 secondes (le temps que GitHub mette la page à jour) et actualise `lucienrb.github.io/scrutin-eps/admin.html` avec la flèche ronde en haut à gauche[span_7](start_span)[span_7](end_span).
-
-*Vérification :* Le bouton **Tester le solveur hors-ligne** ouvre désormais le tableau de bord instantanément, et **Se connecter avec Google** lance la connexion Gmail.
-
-http://googleusercontent.com/lmdx_content/WBLFdwXotEoEqmkTRhBvchzfvTCxOicCILKtdVRCIlaFCKnrkkLIDKAIyioGTERLZMBaBpkuLmgfavztVxxMlygIDNstfLZPIfQXQtLcFcPBMzZLYsIyUOEQGpzMUHsHsVFDRmIhDWkJvpIgNshAzHWGFpbGSLIIznUBMPheesQUTEMqlQnhVljLbQgPbKFjKsxVrtVufOUndqFvgFTYlQnGdXHtYTNqkZZdkcalbQeQOmzBiyHThhrdafBxfcrlPmWuUOZuUiinMHEZtzcaLaLYnEVwhwNYNDbSakYIwqQBxykZOnWrtrAlEeQILKoTfsAhNJHQqHbYrTOKeTJZQQWloPauGAYBWhAnkwnYrAqgEczjNGrHmgQVfoOCTOjDStQuWceUolVCwRFNDBElyQTKcwyKpRBFpexkGNuQTTjBgmDTWjfOPzklvRuQhHPiNMTieILPjOttUllwoDyKMiuGLmIwbNIMSCwGGsWyfiTAIgbejrWYWtEqzzsOUtKRlRWsI214969
