@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scrutin EPS — Choix des Champs d'Apprentissage</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .badge-champ-1 { background-color: #dbeafe; color: #1e40af; border-color: #93c5fd; }
+    .badge-champ-2 { background-color: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    .badge-champ-3 { background-color: #fce7f3; color: #9d174d; border-color: #f9a8d4; }
+    .badge-champ-4 { background-color: #dcfce7; color: #166534; border-color: #86efac; }
+    .badge-champ-5 { background-color: #f3e8ff; color: #6b21a8; border-color: #d8b4fe; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- En-tête 100 % Élève (aucun accès ni lien d'administration ici) -->
+  <header class="bg-indigo-900 text-white shadow-md">
+    <div class="max-w-5xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 text-xs font-bold uppercase tracking-wider bg-indigo-700 rounded text-indigo-100">EPS Terminale</span>
+          <h1 class="text-lg sm:text-xl font-bold">Sondage d'Orientation — Champs d'Apprentissage</h1>
+        </div>
+        <p class="text-xs sm:text-sm text-indigo-200 mt-0.5">
+          Classez vos 3 activités idéales (dans 3 Champs différents), puis ordonnez vos choix de repli.
+        </p>
+      </div>
+      <div id="statusBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span>Connexion...</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
+
+    <!-- Alerte si configuration Firebase non encore effectuée -->
+    <div id="configWarning" class="hidden bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-lg shadow-sm">
+      <h2 class="font-bold text-amber-900 text-sm">Configuration Firebase requise</h2>
+      <p class="text-xs text-amber-800 mt-1">
+        Le propriétaire du scrutin doit encore coller ses clés Firebase dans le fichier <code class="bg-amber-100 px-1 rounded">public/firebase-config.js</code> avant d'ouvrir le vote en ligne.
+      </p>
+    </div>
+
+    <!-- Bannière Scrutin Fermé -->
+    <div id="closedBanner" class="hidden bg-rose-50 border-2 border-rose-300 rounded-xl p-6 text-center shadow-sm">
+      <div class="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-3 text-xl font-bold">!</div>
+      <h2 class="text-lg font-bold text-rose-900">Le scrutin est actuellement clôturé</h2>
+      <p class="text-sm text-rose-700 mt-1">
+        Votre enseignant d'EPS a fermé la saisie des vœux pour procéder à la constitution des 12 groupes.
+      </p>
+    </div>
+
+    <!-- Confirmation après envoi du bulletin -->
+    <div id="alreadyVotedCard" class="hidden bg-emerald-50 border-2 border-emerald-300 rounded-xl p-6 shadow-sm">
+      <div class="flex items-start gap-4">
+        <div class="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold shrink-0">✓</div>
+        <div class="flex-1">
+          <h2 class="text-lg font-bold text-emerald-900">Votre vote a bien été enregistré !</h2>
+          <p class="text-sm text-emerald-800 mt-1" id="receiptIdentity"></p>
+          <div class="mt-4 bg-white rounded-lg border border-emerald-200 p-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Récapitulatif de votre classement</h3>
+            <ol id="receiptList" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-sm"></ol>
+          </div>
+          <p class="text-xs text-emerald-700 mt-3">
+            Vous pouvez fermer cette page. Vos choix sont transmis de façon confidentielle à votre enseignant.
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Grille principale : Formulaire Élève + Tendances Anonymes -->
+    <div id="votingLayout" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+      <!-- Colonne Gauche (2/3) : Formulaire de Vote -->
+      <div class="lg:col-span-2 space-y-5">
+
+        <!-- Étape 1 : Identification (sans adresse e-mail) -->
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+          <div class="flex items-center gap-2 mb-4">
+            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">1</span>
+            <h2 class="font-bold text-slate-800">Votre identité</h2>
+            <span class="ml-auto text-xs text-slate-400">Aucune adresse e-mail requise</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label for="inputNom" class="block text-xs font-semibold text-slate-600 mb-1">Nom *</label>
+              <input id="inputNom" type="text" placeholder="Ex : MARTIN" autocomplete="family-name"
+                class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 uppercase" />
+            </div>
+            <div>
+              <label for="inputPrenom" class="block text-xs font-semibold text-slate-600 mb-1">Prénom *</label>
+              <input id="inputPrenom" type="text" placeholder="Ex : Camille" autocomplete="given-name"
+                class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+            </div>
+            <div>
+              <label for="inputClasse" class="block text-xs font-semibold text-slate-600 mb-1">Classe *</label>
+              <select id="inputClasse"
+                class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                <option value="">-- Choisir --</option>
+                <option value="Terminale A">Terminale A</option>
+                <option value="Terminale B">Terminale B</option>
+                <option value="Terminale C">Terminale C</option>
+                <option value="Terminale STMG">Terminale STMG</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <!-- Étape 2 : Sélection des 10 sous-champs -->
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">2</span>
+              <h2 class="font-bold text-slate-800">Composez votre classement (<span id="countSelected">0</span>/10)</h2>
+            </div>
+            <div class="flex items-center gap-2">
+              <button type="button" id="btnAutoFill" class="hidden text-xs px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition">
+                Compléter la fin automatiquement
+              </button>
+              <button type="button" id="btnResetSelection" class="text-xs px-2.5 py-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 font-medium transition">
+                Tout effacer
+              </button>
+            </div>
+          </div>
+
+          <!-- Bandeau d'instruction dynamique -->
+          <div id="phaseBanner" class="mb-4 p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
+            <strong>Étape A — Menu Idéal (Rangs #1 à #3) :</strong> Cliquez sur <strong>3 sous-champs issus de 3 Champs différents</strong> (1 seul choix autorisé par Champ dans le Top 3).
+          </div>
+
+          <!-- Grille des 5 Champs -->
+          <div id="champsGrid" class="space-y-3"></div>
+        </section>
+
+        <!-- Étape 3 : Ordre de préférence & Validation -->
+        <section class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+          <div class="flex items-center gap-2 mb-3">
+            <span class="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">3</span>
+            <h2 class="font-bold text-slate-800">Vérifiez votre ordre de préférence</h2>
+          </div>
+
+          <p class="text-xs text-slate-500 mb-3">
+            Vous obtiendrez <strong>3 activités</strong> dans <strong>3 Champs différents</strong>. Si un vœu est complet ou fermé, l'algorithme bascule automatiquement sur votre vœu suivant disponible.
+          </p>
+
+          <div id="rankingList" class="space-y-1.5 min-h-[60px] mb-4">
+            <div class="text-xs text-slate-400 italic py-4 text-center border border-dashed border-slate-200 rounded-lg">
+              Cliquez sur les activités ci-dessus pour construire votre liste de 1 à 10.
+            </div>
+          </div>
+
+          <div id="formError" class="hidden mb-3 p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium"></div>
+
+          <button type="button" id="btnSubmitVote" disabled
+            class="w-full py-3 px-4 rounded-xl font-bold text-sm text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed shadow-sm transition">
+            Valider et envoyer mon vote (10/10 requis)
+          </button>
+        </section>
+
+      </div>
+
+      <!-- Colonne Droite (1/3) : Tendances Anonymes en Direct -->
+      <aside class="space-y-4">
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 sticky top-4">
+          <div class="flex items-center justify-between mb-1">
+            <h2 class="font-bold text-slate-800 text-sm">Tendances en direct</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">100 % Anonyme</span>
+          </div>
+          <p class="text-xs text-slate-500 mb-4">
+            Nombre de choix déjà exprimés par activité (les identités restent strictement confidentielles).
+          </p>
+
+          <div class="flex items-center justify-between text-xs bg-indigo-50 text-indigo-900 px-3 py-2 rounded-lg mb-4">
+            <span>Élèves connectés en cours de vote :</span>
+            <strong id="liveVotersCount">1</strong>
+          </div>
+
+          <div id="liveTrendsList" class="space-y-2.5"></div>
+
+          <div class="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-400 leading-relaxed">
+            Rappel : 12 groupes de 28 à 35 élèves seront constitués à l'issue du sondage.
+          </div>
+        </div>
+      </aside>
+
+    </div>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import {
+      getFirestore, doc, getDoc, setDoc, onSnapshot, collection, runTransaction, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { firebaseConfig, isFirebaseConfigured } from "./firebase-config.js";
+
+    // =========================================================================
+    // RÉFÉRENTIEL DES 5 CHAMPS ET 10 SOUS-CHAMPS EPS
+    // =========================================================================
+    const CHAMPS = [
+      { id: "1", label: "Champ 1" },
+      { id: "2", label: "Champ 2" },
+      { id: "3", label: "Champ 3" },
+      { id: "4", label: "Champ 4" },
+      { id: "5", label: "Champ 5" }
+    ];
+
+    const SOUS_CHAMPS = [
+      { code: "1.1", champ: "1", nom: "1.1 - Demi-fond" },
+      { code: "1.2", champ: "1", nom: "1.2 - Athlé" },
+      { code: "2.1", champ: "2", nom: "2.1 - Escalade" },
+      { code: "2.2", champ: "2", nom: "2.2 - Sauvetage" },
+      { code: "3.1", champ: "3", nom: "3.1 - Danse" },
+      { code: "3.2", champ: "3", nom: "3.2 - Acrosport" },
+      { code: "4.1", champ: "4", nom: "4.1 - Volley" },
+      { code: "4.2", champ: "4", nom: "4.2 - Badminton" },
+      { code: "5.1", champ: "5", nom: "5.1 - Course de durée" },
+      { code: "5.2", champ: "5", nom: "5.2 - Step" }
+    ];
+
+    const SUB_MAP = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, s]));
+
+    // =========================================================================
+    // ÉTAT LOCAL DE L'INTERFACE ÉLÈVE
+    // =========================================================================
+    let rankedChoices = []; // Liste ordonnée de codes (jusqu'à 10)
+    let trendCounts = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, 0]));
+    let isPollOpen = true;
+    let currentUser = null;
+    let db = null;
+
+    // Éléments DOM
+    const statusBadge = document.getElementById("statusBadge");
+    const configWarning = document.getElementById("configWarning");
+    const closedBanner = document.getElementById("closedBanner");
+    const alreadyVotedCard = document.getElementById("alreadyVotedCard");
+    const votingLayout = document.getElementById("votingLayout");
+    const champsGrid = document.getElementById("champsGrid");
+    const rankingList = document.getElementById("rankingList");
+    const phaseBanner = document.getElementById("phaseBanner");
+    const countSelected = document.getElementById("countSelected");
+    const btnAutoFill = document.getElementById("btnAutoFill");
+    const btnResetSelection = document.getElementById("btnResetSelection");
+    const btnSubmitVote = document.getElementById("btnSubmitVote");
+    const formError = document.getElementById("formError");
+    const liveTrendsList = document.getElementById("liveTrendsList");
+    const liveVotersCount = document.getElementById("liveVotersCount");
+
+    // =========================================================================
+    // RENDU DE LA GRILLE DES 5 CHAMPS & DU CLASSEMENT
+    // =========================================================================
+    function getTop3Champs() {
+      return new Set(rankedChoices.slice(0, 3).map(code => SUB_MAP[code].champ));
+    }
+
+    function renderAll() {
+      countSelected.textContent = rankedChoices.length;
+      const inTop3Phase = rankedChoices.length < 3;
+      const top3Champs = getTop3Champs();
+
+      // Mise à jour du bandeau pédagogique
+      if (inTop3Phase) {
+        phaseBanner.className = "mb-4 p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-900";
+        phaseBanner.innerHTML = `<strong>Étape A — Menu Idéal (${rankedChoices.length}/3) :</strong> Sélectionnez <strong>3 activités dans 3 Champs différents</strong> (le binôme d'un Champ déjà choisi est verrouillé pendant le Top 3).`;
+        btnAutoFill.classList.add("hidden");
+      } else if (rankedChoices.length < 10) {
+        phaseBanner.className = "mb-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900";
+        phaseBanner.innerHTML = `<strong>Étape B — Choix de repli (${rankedChoices.length}/10) :</strong> Votre Menu Idéal est verrouillé ! Classez maintenant les <strong>${10 - rankedChoices.length} activités restantes</strong> dans l'ordre que vous préférez (tous les Champs sont débloqués).`;
+        btnAutoFill.classList.remove("hidden");
+      } else {
+        phaseBanner.className = "mb-4 p-3 rounded-lg bg-slate-100 border border-slate-300 text-xs text-slate-800";
+        phaseBanner.innerHTML = `<strong>Classement complet (10/10) :</strong> Vérifiez l'ordre ci-dessous avec les flèches ↑/↓ puis cliquez sur <strong>Valider et envoyer mon vote</strong>.`;
+        btnAutoFill.classList.add("hidden");
+      }
+
+      // Rendu des 5 Champs
+      champsGrid.innerHTML = "";
+      CHAMPS.forEach(ch => {
+        const subs = SOUS_CHAMPS.filter(s => s.champ === ch.id);
+        const card = document.createElement("div");
+        card.className = "border border-slate-200 rounded-lg p-3 bg-slate-50/60";
+
+        const header = document.createElement("div");
+        header.className = "flex items-center justify-between mb-2";
+        header.innerHTML = `<span class="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded border badge-champ-${ch.id}">${ch.label}</span>`;
+        if (inTop3Phase && top3Champs.has(ch.id)) {
+          header.innerHTML += `<span class="text-[11px] font-medium text-indigo-700">✓ Champ représenté dans votre Top 3</span>`;
+        }
+        card.appendChild(header);
+
+        const row = document.createElement("div");
+        row.className = "grid grid-cols-1 sm:grid-cols-2 gap-2";
+
+        subs.forEach(sub => {
+          const rankIdx = rankedChoices.indexOf(sub.code);
+          const isPicked = rankIdx !== -1;
+          const isLockedInTop3 = !isPicked && inTop3Phase && top3Champs.has(sub.champ);
+
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.disabled = isLockedInTop3;
+
+          if (isPicked) {
+            const isTop3 = rankIdx < 3;
+            btn.className = isTop3
+              ? "flex items-center justify-between px-3 py-2.5 rounded-lg border-2 border-indigo-600 bg-indigo-50 text-indigo-950 font-semibold text-sm text-left transition"
+              : "flex items-center justify-between px-3 py-2.5 rounded-lg border-2 border-emerald-600 bg-emerald-50 text-emerald-950 font-medium text-sm text-left transition";
+            btn.innerHTML = `
+              <span>${sub.nom}</span>
+              <span class="px-2 py-0.5 rounded-full text-xs font-bold ${isTop3 ? 'bg-indigo-600 text-white' : 'bg-emerald-600 text-white'}">
+                #${rankIdx + 1}
+              </span>
+            `;
+            btn.onclick = () => toggleChoice(sub.code);
+          } else if (isLockedInTop3) {
+            btn.className = "flex items-center justify-between px-3 py-2.5 rounded-lg border border-slate-200 bg-slate-100 text-slate-400 text-sm text-left cursor-not-allowed";
+            btn.innerHTML = `
+              <span>${sub.nom}</span>
+              <span class="text-[11px]">Bloqué (Top 3)</span>
+            `;
+          } else {
+            btn.className = "flex items-center justify-between px-3 py-2.5 rounded-lg border border-slate-300 bg-white hover:border-indigo-400 hover:bg-indigo-50/40 text-slate-700 text-sm text-left transition";
+            btn.innerHTML = `
+              <span>${sub.nom}</span>
+              <span class="text-xs text-slate-400">+ Choisir</span>
+            `;
+            btn.onclick = () => toggleChoice(sub.code);
+          }
+
+          row.appendChild(btn);
+        });
+
+        card.appendChild(row);
+        champsGrid.appendChild(card);
+      });
+
+      // Rendu de la liste ordonnée (#1 à #10)
+      if (rankedChoices.length === 0) {
+        rankingList.innerHTML = `
+          <div class="text-xs text-slate-400 italic py-4 text-center border border-dashed border-slate-200 rounded-lg">
+            Cliquez sur les activités ci-dessus pour construire votre liste de 1 à 10.
+          </div>`;
+      } else {
+        rankingList.innerHTML = "";
+        rankedChoices.forEach((code, idx) => {
+          const sub = SUB_MAP[code];
+          const isTop3 = idx < 3;
+          const item = document.createElement("div");
+          item.className = `flex items-center justify-between px-3 py-2 rounded-lg border ${
+            isTop3 ? "bg-indigo-50/70 border-indigo-200" : "bg-slate-50 border-slate-200"
+          }`;
+
+          item.innerHTML = `
+            <div class="flex items-center gap-2.5">
+              <span class="w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center ${
+                isTop3 ? "bg-indigo-600 text-white" : "bg-slate-600 text-white"
+              }">${idx + 1}</span>
+              <span class="text-sm font-semibold text-slate-800">${sub.nom}</span>
+              <span class="text-[11px] px-1.5 py-0.5 rounded border badge-champ-${sub.champ}">Champ ${sub.champ}</span>
+              ${isTop3 ? '<span class="text-[10px] font-bold uppercase text-indigo-600">Menu Idéal</span>' : ''}
+            </div>
+            <div class="flex items-center gap-1">
+              <button type="button" data-move="-1" data-idx="${idx}" class="px-2 py-1 text-xs rounded bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-30" ${idx === 0 ? "disabled" : ""}>↑</button>
+              <button type="button" data-move="1" data-idx="${idx}" class="px-2 py-1 text-xs rounded bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-30" ${idx === rankedChoices.length - 1 ? "disabled" : ""}>↓</button>
+              <button type="button" data-remove="${code}" class="px-2 py-1 text-xs rounded bg-white border border-rose-200 text-rose-600 hover:bg-rose-50">✕</button>
+            </div>
+          `;
+          rankingList.appendChild(item);
+        });
+
+        rankingList.querySelectorAll("button[data-move]").forEach(b => {
+          b.onclick = () => moveChoice(Number(b.dataset.idx), Number(b.dataset.move));
+        });
+        rankingList.querySelectorAll("button[data-remove]").forEach(b => {
+          b.onclick = () => toggleChoice(b.dataset.remove);
+        });
+      }
+
+      // Activation du bouton de soumission
+      const nomOk = document.getElementById("inputNom").value.trim().length > 0;
+      const prenomOk = document.getElementById("inputPrenom").value.trim().length > 0;
+      const classeOk = document.getElementById("inputClasse").value !== "";
+      btnSubmitVote.disabled = !(nomOk && prenomOk && classeOk && rankedChoices.length === 10 && isPollOpen);
+    }
+
+    function isValidTop3(list) {
+      const first3 = list.slice(0, 3);
+      const champs = new Set(first3.map(c => SUB_MAP[c].champ));
+      return champs.size === first3.length;
+    }
+
+    function toggleChoice(code) {
+      formError.classList.add("hidden");
+      const idx = rankedChoices.indexOf(code);
+      if (idx !== -1) {
+        const next = rankedChoices.filter(c => c !== code);
+        if (!isValidTop3(next)) {
+          showError("Retirer ce choix placerait deux activités du même Champ dans votre Top 3. Réorganisez d'abord votre liste ou cliquez sur « Tout effacer ».");
+          return;
+        }
+        rankedChoices = next;
+      } else {
+        if (rankedChoices.length >= 10) return;
+        const next = [...rankedChoices, code];
+        if (!isValidTop3(next)) {
+          showError("Dans votre Top 3 (Menu Idéal), vous ne pouvez choisir qu'une seule activité par Champ.");
+          return;
+        }
+        rankedChoices = next;
+      }
+      renderAll();
+    }
+
+    function moveChoice(idx, delta) {
+      formError.classList.add("hidden");
+      const target = idx + delta;
+      if (target < 0 || target >= rankedChoices.length) return;
+      const next = [...rankedChoices];
+      [next[idx], next[target]] = [next[target], next[idx]];
+      if (!isValidTop3(next)) {
+        showError("Déplacement impossible : les 3 premiers vœux doivent obligatoirement appartenir à 3 Champs différents.");
+        return;
+      }
+      rankedChoices = next;
+      renderAll();
+    }
+
+    function showError(msg) {
+      formError.textContent = msg;
+      formError.classList.remove("hidden");
+    }
+
+    btnResetSelection.onclick = () => {
+      rankedChoices = [];
+      formError.classList.add("hidden");
+      renderAll();
+    };
+
+    btnAutoFill.onclick = () => {
+      if (rankedChoices.length < 3) return;
+      const remaining = SOUS_CHAMPS.map(s => s.code).filter(c => !rankedChoices.includes(c));
+      rankedChoices = [...rankedChoices, ...remaining];
+      renderAll();
+    };
+
+    ["inputNom", "inputPrenom", "inputClasse"].forEach(id => {
+      document.getElementById(id).addEventListener("input", renderAll);
+      document.getElementById(id).addEventListener("change", renderAll);
+    });
+
+    // =========================================================================
+    // RENDU DES TENDANCES ANONYMES EN DIRECT
+    // =========================================================================
+    function renderTrends() {
+      const maxVal = Math.max(35, ...Object.values(trendCounts));
+      liveTrendsList.innerHTML = "";
+
+      SOUS_CHAMPS.forEach(sub => {
+        const count = trendCounts[sub.code] || 0;
+        const pct = Math.min(100, Math.round((count / maxVal) * 100));
+        const row = document.createElement("div");
+        row.innerHTML = `
+          <div class="flex justify-between text-xs mb-0.5">
+            <span class="font-medium text-slate-700">${sub.nom}</span>
+            <span class="font-bold text-slate-600">${count}</span>
+          </div>
+          <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+            <div class="h-full bg-indigo-500 rounded-full transition-all duration-300" style="width: ${pct}%"></div>
+          </div>
+        `;
+        liveTrendsList.appendChild(row);
+      });
+    }
+
+    function showReceipt(data) {
+      votingLayout.classList.add("hidden");
+      closedBanner.classList.add("hidden");
+      alreadyVotedCard.classList.remove("hidden");
+      document.getElementById("receiptIdentity").textContent =
+        `${data.prenom} ${data.nom} — ${data.classe}`;
+      const list = document.getElementById("receiptList");
+      list.innerHTML = data.voeux.map((code, i) => `
+        <li class="flex items-center gap-2 px-2.5 py-1.5 rounded bg-slate-50 border border-slate-200">
+          <span class="font-bold text-indigo-700">#${i + 1}</span>
+          <span>${SUB_MAP[code] ? SUB_MAP[code].nom : code}</span>
+        </li>
+      `).join("");
+    }
+
+    // =========================================================================
+    // CONNEXION FIREBASE ANONYME (SANS E-MAIL ÉLÈVE) & TEMPS RÉEL
+    // =========================================================================
+    async function initFirebase() {
+      if (!isFirebaseConfigured()) {
+        configWarning.classList.remove("hidden");
+        statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>Mode Aperçu Local</span>`;
+        renderAll();
+        renderTrends();
+        return;
+      }
+
+      const app = initializeApp(firebaseConfig);
+      const auth = getAuth(app);
+      db = getFirestore(app);
+
+      // Connexion anonyme automatique et invisible pour l'élève
+      await signInAnonymously(auth);
+
+      onAuthStateChanged(auth, async (user) => {
+        if (!user) return;
+        currentUser = user;
+        statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>Scrutin en direct</span>`;
+
+        // Vérifier si cet appareil a déjà voté
+        const savedLocal = localStorage.getItem("eps_vote_receipt_" + firebaseConfig.projectId);
+        if (savedLocal) {
+          try {
+            showReceipt(JSON.parse(savedLocal));
+          } catch (_) {}
+        }
+
+        // 1. Écoute de l'état d'ouverture du scrutin
+        onSnapshot(doc(db, "config", "scrutin"), (snap) => {
+          isPollOpen = !snap.exists() || snap.data().ouvert !== false;
+          if (!isPollOpen && alreadyVotedCard.classList.contains("hidden")) {
+            votingLayout.classList.add("hidden");
+            closedBanner.classList.remove("hidden");
+            statusBadge.className = "flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-500/20 text-rose-200 border border-rose-400/30";
+            statusBadge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span><span>Scrutin clôturé</span>`;
+          } else if (isPollOpen && alreadyVotedCard.classList.contains("hidden")) {
+            votingLayout.classList.remove("hidden");
+            closedBanner.classList.add("hidden");
+          }
+          renderAll();
+        });
+
+        // 2. Écoute des tendances anonymes en direct
+        onSnapshot(collection(db, "tendances_anonymes"), (snapshot) => {
+          snapshot.forEach(docSnap => {
+            if (trendCounts.hasOwnProperty(docSnap.id)) {
+              trendCounts[docSnap.id] = docSnap.data().count || 0;
+            }
+          });
+          renderTrends();
+        });
+
+        // 3. Signal de présence anonyme (sans nom ni choix)
+        const draftRef = doc(db, "live_drafts", user.uid);
+        setDoc(draftRef, { active: true, updatedAt: Date.now() }).catch(() => {});
+        onSnapshot(collection(db, "live_drafts"), (snapshot) => {
+          const now = Date.now();
+          let activeCount = 0;
+          snapshot.forEach(d => {
+            const data = d.data();
+            if (data.active && now - (data.updatedAt || 0) < 10 * 60 * 1000) {
+              activeCount++;
+            }
+          });
+          liveVotersCount.textContent = Math.max(1, activeCount);
+        });
+      });
+    }
+
+    // =========================================================================
+    // SOUMISSION DU VOTE VERS FIRESTORE
+    // =========================================================================
+    btnSubmitVote.onclick = async () => {
+      formError.classList.add("hidden");
+      const nom = document.getElementById("inputNom").value.trim().toUpperCase();
+      const prenom = document.getElementById("inputPrenom").value.trim();
+      const classe = document.getElementById("inputClasse").value;
+
+      if (!nom || !prenom || !classe) {
+        showError("Veuillez renseigner votre Nom, votre Prénom et votre Classe.");
+        return;
+      }
+      if (rankedChoices.length !== 10 || !isValidTop3(rankedChoices)) {
+        showError("Votre classement doit comporter 10 activités avec 3 Champs distincts dans le Top 3.");
+        return;
+      }
+
+      const payload = {
+        nom,
+        prenom,
+        classe,
+        voeux: [...rankedChoices],
+        createdAt: Date.now()
+      };
+
+      if (!db || !currentUser) {
+        // Mode aperçu local sans Firebase
+        showReceipt(payload);
+        return;
+      }
+
+      btnSubmitVote.disabled = true;
+      btnSubmitVote.textContent = "Envoi en cours...";
+
+      try {
+        const voteRef = doc(db, "votes", currentUser.uid);
+        await runTransaction(db, async (tx) => {
+          const existing = await tx.get(voteRef);
+          if (existing.exists()) {
+            throw new Error("ALREADY_VOTED");
+          }
+
+          // Lecture des compteurs des 3 premiers choix pour incrémentation anonyme
+          const top3 = rankedChoices.slice(0, 3);
+          const trendRefs = top3.map(code => doc(db, "tendances_anonymes", code));
+          const trendSnaps = await Promise.all(trendRefs.map(r => tx.get(r)));
+
+          tx.set(voteRef, {
+            ...payload,
+            serverTime: serverTimestamp()
+          });
+
+          trendSnaps.forEach((snap, i) => {
+            if (!snap.exists()) {
+              tx.set(trendRefs[i], { count: 1 });
+            } else {
+              tx.update(trendRefs[i], { count: (snap.data().count || 0) + 1 });
+            }
+          });
+        });
+
+        // Désactiver le statut "en cours de saisie"
+        setDoc(doc(db, "live_drafts", currentUser.uid), { active: false, updatedAt: Date.now() }).catch(() => {});
+        localStorage.setItem("eps_vote_receipt_" + firebaseConfig.projectId, JSON.stringify(payload));
+        showReceipt(payload);
+      } catch (err) {
+        if (err.message === "ALREADY_VOTED") {
+          showError("Un vote a déjà été enregistré depuis ce navigateur.");
+        } else {
+          showError("Impossible d'enregistrer le vote (le scrutin a peut-être été clôturé par l'enseignant).");
+        }
+        btnSubmitVote.disabled = false;
+        btnSubmitVote.textContent = "Valider et envoyer mon vote (10/10 requis)";
+      }
+    };
+
+    renderAll();
+    renderTrends();
+    initFirebase();
+  </script>
+</body>
+</html>

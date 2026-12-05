@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Administration EPS — Gestion du Scrutin & 12 Classes</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .badge-champ-1 { background-color: #dbeafe; color: #1e40af; border-color: #93c5fd; }
+    .badge-champ-2 { background-color: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    .badge-champ-3 { background-color: #fce7f3; color: #9d174d; border-color: #f9a8d4; }
+    .badge-champ-4 { background-color: #dcfce7; color: #166534; border-color: #86efac; }
+    .badge-champ-5 { background-color: #f3e8ff; color: #6b21a8; border-color: #d8b4fe; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- ÉCRAN DE CONNEXION GOOGLE (SÉCURITÉ PROPRIÉTAIRE) -->
+  <div id="loginScreen" class="flex-1 flex items-center justify-center p-4">
+    <div class="bg-white max-w-md w-full rounded-2xl shadow-lg border border-slate-200 p-8 text-center">
+      <div class="w-14 h-14 rounded-2xl bg-indigo-900 text-white flex items-center justify-center mx-auto mb-4 text-2xl font-bold shadow">
+        🔒
+      </div>
+      <h1 class="text-xl font-bold text-slate-900">Espace Propriétaire — EPS</h1>
+      <p class="text-xs text-slate-500 mt-2 leading-relaxed">
+        Accès strictement réservé à l'enseignant organisateur. Aucun mot de passe n'est stocké dans le site : l'authentification est vérifiée par les serveurs Google.
+      </p>
+
+      <div id="adminConfigAlert" class="hidden mt-4 p-3 rounded-lg bg-amber-50 border border-amber-300 text-left text-xs text-amber-900">
+        <strong>Configuration en attente :</strong> Renseignez votre <code class="bg-amber-100 px-1 rounded">firebaseConfig</code> et votre <code class="bg-amber-100 px-1 rounded">ADMIN_EMAIL</code> dans <code class="bg-amber-100 px-1 rounded">public/firebase-config.js</code>.
+      </div>
+
+      <div id="authErrorBox" class="hidden mt-4 p-3 rounded-lg bg-rose-50 border border-rose-300 text-xs text-rose-700 font-medium"></div>
+
+      <button id="btnGoogleLogin" type="button"
+        class="mt-6 w-full flex items-center justify-center gap-3 py-3 px-4 rounded-xl bg-indigo-900 hover:bg-indigo-800 text-white font-semibold text-sm shadow transition">
+        <svg class="w-5 h-5 bg-white rounded-full p-0.5" viewBox="0 0 24 24">
+          <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+          <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+        </svg>
+        <span>Se connecter avec Google</span>
+      </button>
+
+      <button id="btnOfflineDemo" type="button"
+        class="mt-3 w-full py-2 px-4 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-600 font-medium text-xs transition">
+        Tester le solveur hors-ligne (simulation locale sans Firebase)
+      </button>
+    </div>
+  </div>
+
+  <!-- TABLEAU DE BORD PROPRIÉTAIRE -->
+  <div id="dashboardScreen" class="hidden flex-1 flex flex-col">
+
+    <!-- Barre supérieure -->
+    <header class="bg-slate-900 text-white shadow">
+      <div class="max-w-7xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="px-2.5 py-1 rounded bg-indigo-600 text-xs font-bold uppercase">Propriétaire</span>
+          <div>
+            <h1 class="font-bold text-base sm:text-lg">Pilotage du Scrutin EPS & Constitution des 12 Classes</h1>
+            <p class="text-xs text-slate-400" id="adminIdentityLabel">Connecté</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnCopyStudentLink" type="button"
+            class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition">
+            Copier le lien élève
+          </button>
+          <button id="btnTogglePoll" type="button"
+            class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white shadow transition">
+            Stopper le scrutin
+          </button>
+          <button id="btnLogout" type="button"
+            class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 transition">
+            Déconnexion
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-7xl w-full mx-auto px-4 py-6 space-y-6 flex-1">
+
+      <!-- Indicateurs Clés -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-500 font-medium">État du scrutin</div>
+          <div id="kpiStatus" class="text-lg font-extrabold text-emerald-600 mt-1">OUVERT</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Synchronisé en temps réel</div>
+        </div>
+
+        <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-500 font-medium">Élèves inscrits (N)</div>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span id="kpiTotalVotes" class="text-2xl font-extrabold text-slate-900">0</span>
+            <span class="text-xs text-slate-500">/ cible 120–130</span>
+          </div>
+          <div id="kpiFeasibility" class="text-[11px] text-slate-500 mt-0.5">Plage solvable 12 classes : 112 à 140</div>
+        </div>
+
+        <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-500 font-medium">Répartition par classe</div>
+          <div id="kpiClassBreakdown" class="text-xs font-semibold text-slate-700 mt-1.5 leading-relaxed">
+            TA : 0 | TB : 0 | TC : 0 | STMG : 0
+          </div>
+        </div>
+
+        <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm">
+          <div class="text-xs text-slate-500 font-medium">Simulation & Tests</div>
+          <div class="flex items-center gap-1.5 mt-1.5">
+            <input id="simCountInput" type="number" min="112" max="140" value="126"
+              class="w-16 px-2 py-1 text-xs border border-slate-300 rounded font-bold" />
+            <button id="btnRunSim" type="button"
+              class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">
+              Simuler N
+            </button>
+            <button id="btnPurgeSim" type="button"
+              class="px-2 py-1 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-medium">
+              Purger tests
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Onglets -->
+      <div class="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+        <button data-tab="tabLive" class="tab-btn px-4 py-2 rounded-lg text-xs font-bold bg-indigo-900 text-white">
+          1. Suivi Nominatif en Temps Réel
+        </button>
+        <button data-tab="tabSolver" class="tab-btn px-4 py-2 rounded-lg text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50">
+          2. Répartition Exacte en 12 Classes (28–35 élèves)
+        </button>
+        <button data-tab="tabAudit" class="tab-btn px-4 py-2 rounded-lg text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50">
+          3. Audit Individuel par Élève
+        </button>
+      </div>
+
+      <!-- ONGLET 1 : SUIVI NOMINATIF EN DIRECT -->
+      <section id="tabLive" class="tab-panel space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 class="font-bold text-slate-800 text-sm">Journal des inscriptions reçues (<span id="tableCount">0</span>)</h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="searchStudent" type="text" placeholder="Rechercher nom ou prénom..."
+                class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg" />
+              <select id="filterClass" class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+                <option value="ALL">Toutes les classes</option>
+                <option value="Terminale A">Terminale A</option>
+                <option value="Terminale B">Terminale B</option>
+                <option value="Terminale C">Terminale C</option>
+                <option value="Terminale STMG">Terminale STMG</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase">
+                  <th class="py-2.5 px-3">Élève</th>
+                  <th class="py-2.5 px-3">Classe</th>
+                  <th class="py-2.5 px-3">Vœu #1</th>
+                  <th class="py-2.5 px-3">Vœu #2</th>
+                  <th class="py-2.5 px-3">Vœu #3</th>
+                  <th class="py-2.5 px-3">Repli #4 → #10</th>
+                  <th class="py-2.5 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="votesTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ONGLET 2 : SOLVEUR EXACT 12 CLASSES -->
+      <section id="tabSolver" class="tab-panel hidden space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="font-bold text-slate-900 text-base">Génération optimale des 12 classes finales</h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                Garantit exactement 12 groupes entre 28 et 35 élèves, 3 sports dans 3 Champs distincts par élève, et satisfaction maximale des rangs.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btnCompute12" type="button"
+                class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow transition">
+                Calculer les 12 classes maintenant
+              </button>
+              <button id="btnExportCSV" type="button" disabled
+                class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 disabled:bg-slate-300 text-white text-xs font-semibold transition">
+                Exporter CSV (Listes d'appel)
+              </button>
+            </div>
+          </div>
+
+          <div id="solverAlert" class="hidden mb-4 p-3 rounded-lg text-xs font-medium"></div>
+          <div id="solverMetrics" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5"></div>
+          <div id="classesGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        </div>
+      </section>
+
+      <!-- ONGLET 3 : AUDIT INDIVIDUEL -->
+      <section id="tabAudit" class="tab-panel hidden space-y-4">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+          <h2 class="font-bold text-slate-900 text-base mb-1">Inspecteur d'affectation élève par élève</h2>
+          <p class="text-xs text-slate-500 mb-4">
+            Vérifiez pour chaque élève comment l'algorithme a parcouru ses 10 vœux en sautant automatiquement les activités d'un Champ déjà attribué.
+          </p>
+          <div id="auditList" class="space-y-2.5 max-h-[600px] overflow-y-auto pr-1"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import {
+      getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection, writeBatch
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { firebaseConfig, ADMIN_EMAIL, isFirebaseConfigured } from "./firebase-config.js";
+
+    // =========================================================================
+    // RÉFÉRENTIEL DES 5 CHAMPS ET 10 SOUS-CHAMPS EPS (AVEC QUOTAS MAX SESSIONS)
+    // =========================================================================
+    const SOUS_CHAMPS = [
+      { code: "1.1", champ: "1", nom: "1.1 - Demi-fond", maxSessions: 1 },
+      { code: "1.2", champ: "1", nom: "1.2 - Athlé", maxSessions: 1 },
+      { code: "2.1", champ: "2", nom: "2.1 - Escalade", maxSessions: 1 },
+      { code: "2.2", champ: "2", nom: "2.2 - Sauvetage", maxSessions: 3 },
+      { code: "3.1", champ: "3", nom: "3.1 - Danse", maxSessions: 3 },
+      { code: "3.2", champ: "3", nom: "3.2 - Acrosport", maxSessions: 3 },
+      { code: "4.1", champ: "4", nom: "4.1 - Volley", maxSessions: 3 },
+      { code: "4.2", champ: "4", nom: "4.2 - Badminton", maxSessions: 4 },
+      { code: "5.1", champ: "5", nom: "5.1 - Course de durée", maxSessions: 4 },
+      { code: "5.2", champ: "5", nom: "5.2 - Step", maxSessions: 4 }
+    ];
+    const SUB_MAP = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, s]));
+    const CLASSES_LYCEE = ["Terminale A", "Terminale B", "Terminale C", "Terminale STMG"];
+
+    // =========================================================================
+    // ÉTAT GLOBAL ADMIN
+    // =========================================================================
+    let db = null;
+    let auth = null;
+    let offlineMode = false;
+    let isPollOpen = true;
+    let allVotes = []; // [{ id, nom, prenom, classe, voeux, isSim }]
+    let lastSolution = null;
+
+    // DOM
+    const loginScreen = document.getElementById("loginScreen");
+    const dashboardScreen = document.getElementById("dashboardScreen");
+    const authErrorBox = document.getElementById("authErrorBox");
+    const adminConfigAlert = document.getElementById("adminConfigAlert");
+
+    // =========================================================================
+    // AUTHENTIFICATION GOOGLE PROPRIÉTAIRE
+    // =========================================================================
+    function initAdmin() {
+      if (!isFirebaseConfigured()) {
+        adminConfigAlert.classList.remove("hidden");
+        document.getElementById("btnGoogleLogin").disabled = true;
+        document.getElementById("btnGoogleLogin").classList.add("opacity-50", "cursor-not-allowed");
+        return;
+      }
+
+      const app = initializeApp(firebaseConfig);
+      auth = getAuth(app);
+      db = getFirestore(app);
+      const provider = new GoogleAuthProvider();
+
+      document.getElementById("btnGoogleLogin").onclick = async () => {
+        authErrorBox.classList.add("hidden");
+        try {
+          await signInWithPopup(auth, provider);
+        } catch (err) {
+          authErrorBox.textContent = "Erreur de connexion Google : " + err.message;
+          authErrorBox.classList.remove("hidden");
+        }
+      };
+
+      document.getElementById("btnLogout").onclick = () => {
+        if (auth) signOut(auth);
+        offlineMode = false;
+        dashboardScreen.classList.add("hidden");
+        loginScreen.classList.remove("hidden");
+      };
+
+      onAuthStateChanged(auth, async (user) => {
+        if (!user) return;
+        if (user.email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+          await signOut(auth);
+          authErrorBox.textContent = `Accès refusé : le compte ${user.email} n'est pas autorisé à administrer ce scrutin.`;
+          authErrorBox.classList.remove("hidden");
+          return;
+        }
+
+        document.getElementById("adminIdentityLabel").textContent = `Connecté en tant que ${user.email}`;
+        loginScreen.classList.add("hidden");
+        dashboardScreen.classList.remove("hidden");
+        attachRealtimeListeners();
+      });
+    }
+
+    document.getElementById("btnOfflineDemo").onclick = () => {
+      offlineMode = true;
+      document.getElementById("adminIdentityLabel").textContent = "Mode Démonstration Locale (sans Firebase)";
+      loginScreen.classList.add("hidden");
+      dashboardScreen.classList.remove("hidden");
+      generateLocalSimulation(126);
+    };
+
+    // =========================================================================
+    // ÉCOUTE TEMPS RÉEL FIRESTORE
+    // =========================================================================
+    function attachRealtimeListeners() {
+      onSnapshot(doc(db, "config", "scrutin"), (snap) => {
+        isPollOpen = !snap.exists() || snap.data().ouvert !== false;
+        updatePollStatusUI();
+      });
+
+      onSnapshot(collection(db, "votes"), (snapshot) => {
+        allVotes = [];
+        snapshot.forEach(docSnap => {
+          allVotes.push({ id: docSnap.id, ...docSnap.data() });
+        });
+        allVotes.sort((a, b) => (a.nom || "").localeCompare(b.nom || ""));
+        refreshDashboard();
+      });
+    }
+
+    function updatePollStatusUI() {
+      const kpiStatus = document.getElementById("kpiStatus");
+      const btnToggle = document.getElementById("btnTogglePoll");
+      if (isPollOpen) {
+        kpiStatus.textContent = "OUVERT";
+        kpiStatus.className = "text-lg font-extrabold text-emerald-600 mt-1";
+        btnToggle.textContent = "Stopper le scrutin";
+        btnToggle.className = "px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white shadow transition";
+      } else {
+        kpiStatus.textContent = "CLÔTURÉ";
+        kpiStatus.className = "text-lg font-extrabold text-rose-600 mt-1";
+        btnToggle.textContent = "Rouvrir le scrutin";
+        btnToggle.className = "px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white shadow transition";
+      }
+    }
+
+    document.getElementById("btnTogglePoll").onclick = async () => {
+      const nextState = !isPollOpen;
+      if (offlineMode || !db) {
+        isPollOpen = nextState;
+        updatePollStatusUI();
+        return;
+      }
+      await setDoc(doc(db, "config", "scrutin"), { ouvert: nextState, updatedAt: Date.now() }, { merge: true });
+    };
+
+    document.getElementById("btnCopyStudentLink").onclick = () => {
+      const studentUrl = window.location.href.replace(/admin\.html.*$/, "");
+      navigator.clipboard.writeText(studentUrl);
+      const btn = document.getElementById("btnCopyStudentLink");
+      btn.textContent = "Lien copié !";
+      setTimeout(() => { btn.textContent = "Copier le lien élève"; }, 2000);
+    };
+
+    // =========================================================================
+    // SIMULATION DE N ÉLÈVES & PURGE
+    // =========================================================================
+    function buildRandomBallot() {
+      // Top 3 dans 3 Champs distincts
+      const champsShuffled = ["1", "2", "3", "4", "5"].sort(() => Math.random() - 0.5);
+      const top3 = champsShuffled.slice(0, 3).map(ch => {
+        const subs = SOUS_CHAMPS.filter(s => s.champ === ch);
+        return subs[Math.floor(Math.random() * subs.length)].code;
+      });
+      // Rangs 4 à 10 libres parmi les 7 restants
+      const rest = SOUS_CHAMPS.map(s => s.code)
+        .filter(c => !top3.includes(c))
+        .sort(() => Math.random() - 0.5);
+      return [...top3, ...rest];
+    }
+
+    function generateLocalSimulation(n) {
+      allVotes = [];
+      for (let i = 1; i <= n; i++) {
+        allVotes.push({
+          id: `sim_${String(i).padStart(3, "0")}`,
+          nom: `ELEVE_${String(i).padStart(3, "0")}`,
+          prenom: `Test`,
+          classe: CLASSES_LYCEE[(i - 1) % CLASSES_LYCEE.length],
+          voeux: buildRandomBallot(),
+          isSim: true
+        });
+      }
+      refreshDashboard();
+    }
+
+    document.getElementById("btnRunSim").onclick = async () => {
+      const n = Math.max(112, Math.min(140, Number(document.getElementById("simCountInput").value) || 126));
+      if (offlineMode || !db) {
+        generateLocalSimulation(n);
+        return;
+      }
+      const batch = writeBatch(db);
+      const trendAcc = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, 0]));
+
+      for (let i = 1; i <= n; i++) {
+        const id = `sim_${String(i).padStart(3, "0")}`;
+        const voeux = buildRandomBallot();
+        voeux.slice(0, 3).forEach(c => trendAcc[c]++);
+        batch.set(doc(db, "votes", id), {
+          nom: `ELEVE_${String(i).padStart(3, "0")}`,
+          prenom: "Test",
+          classe: CLASSES_LYCEE[(i - 1) % CLASSES_LYCEE.length],
+          voeux,
+          isSim: true,
+          createdAt: Date.now()
+        });
+      }
+      SOUS_CHAMPS.forEach(s => {
+        batch.set(doc(db, "tendances_anonymes", s.code), { count: trendAcc[s.code] });
+      });
+      await batch.commit();
+    };
+
+    document.getElementById("btnPurgeSim").onclick = async () => {
+      if (offlineMode || !db) {
+        allVotes = allVotes.filter(v => !v.isSim);
+        refreshDashboard();
+        return;
+      }
+      const simDocs = allVotes.filter(v => v.isSim);
+      if (simDocs.length === 0) return;
+      const batch = writeBatch(db);
+      simDocs.forEach(v => batch.delete(doc(db, "votes", v.id)));
+      // Recalcul des compteurs avec les vrais votes restants
+      const realVotes = allVotes.filter(v => !v.isSim);
+      const trendAcc = Object.fromEntries(SOUS_CHAMPS.map(s => [s.code, 0]));
+      realVotes.forEach(v => v.voeux.slice(0, 3).forEach(c => trendAcc[c]++));
+      SOUS_CHAMPS.forEach(s => {
+        batch.set(doc(db, "tendances_anonymes", s.code), { count: trendAcc[s.code] });
+      });
+      await batch.commit();
+    };
+
+    // =========================================================================
+    // RAFRAÎCHISSEMENT DU TABLEAU NOMINATIF
+    // =========================================================================
+    function refreshDashboard() {
+      const n = allVotes.length;
+      document.getElementById("kpiTotalVotes").textContent = n;
+
+      const feasEl = document.getElementById("kpiFeasibility");
+      if (n >= 112 && n <= 140) {
+        feasEl.textContent = `✓ Effectif valide (${3 * n} places sur 12 classes, moy. ${((3 * n) / 12).toFixed(1)}/classe)`;
+        feasEl.className = "text-[11px] text-emerald-700 font-semibold mt-0.5";
+      } else {
+        feasEl.textContent = `Effectif hors plage [112–140] pour 12 classes de 28–35 élèves`;
+        feasEl.className = "text-[11px] text-amber-700 font-semibold mt-0.5";
+      }
+
+      const byClass = { "Terminale A": 0, "Terminale B": 0, "Terminale C": 0, "Terminale STMG": 0 };
+      allVotes.forEach(v => { if (byClass[v.classe] !== undefined) byClass[v.classe]++; });
+      document.getElementById("kpiClassBreakdown").textContent =
+        `TA : ${byClass["Terminale A"]} | TB : ${byClass["Terminale B"]} | TC : ${byClass["Terminale C"]} | STMG : ${byClass["Terminale STMG"]}`;
+
+      renderVotesTable();
+    }
+
+    function renderVotesTable() {
+      const q = document.getElementById("searchStudent").value.trim().toLowerCase();
+      const cls = document.getElementById("filterClass").value;
+
+      const filtered = allVotes.filter(v => {
+        const matchCls = cls === "ALL" || v.classe === cls;
+        const matchText = !q || `${v.nom} ${v.prenom}`.toLowerCase().includes(q);
+        return matchCls && matchText;
+      });
+
+      document.getElementById("tableCount").textContent = filtered.length;
+      const tbody = document.getElementById("votesTableBody");
+      tbody.innerHTML = "";
+
+      filtered.forEach(v => {
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-50";
+        const voeux = v.voeux || [];
+        const fmt = c => SUB_MAP[c] ? SUB_MAP[c].nom : c;
+        tr.innerHTML = `
+          <td class="py-2 px-3 font-semibold text-slate-800">
+            ${v.nom} ${v.prenom}
+            ${v.isSim ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Test</span>' : ''}
+          </td>
+          <td class="py-2 px-3 text-slate-600">${v.classe}</td>
+          <td class="py-2 px-3 font-medium text-indigo-700">${fmt(voeux[0])}</td>
+          <td class="py-2 px-3 font-medium text-indigo-700">${fmt(voeux[1])}</td>
+          <td class="py-2 px-3 font-medium text-indigo-700">${fmt(voeux[2])}</td>
+          <td class="py-2 px-3 text-slate-400 text-[11px]">${voeux.slice(3).join(" → ")}</td>
+          <td class="py-2 px-3 text-right">
+            <button data-del="${v.id}" class="text-rose-600 hover:underline text-[11px]">Supprimer</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      tbody.querySelectorAll("button[data-del]").forEach(btn => {
+        btn.onclick = async () => {
+          const id = btn.dataset.del;
+          if (offlineMode || !db) {
+            allVotes = allVotes.filter(x => x.id !== id);
+            refreshDashboard();
+          } else {
+            await deleteDoc(doc(db, "votes", id));
+          }
+        };
+      });
+    }
+
+    document.getElementById("searchStudent").addEventListener("input", renderVotesTable);
+    document.getElementById("filterClass").addEventListener("change", renderVotesTable);
+
+    // =========================================================================
+    // SOLVEUR EXACT MIN-COST MAX-FLOW À 12 CLASSES (28–35 ÉLÈVES/CLASSE)
+    // =========================================================================
+    class MinCostMaxFlow {
+      constructor(n) {
+        this.n = n;
+        this.graph = Array.from({ length: n }, () => []);
+      }
+      addEdge(u, v, cap, cost) {
+        this.graph[u].push({ to: v, rev: this.graph[v].length, cap, cost });
+        this.graph[v].push({ to: u, rev: this.graph[u].length - 1, cap: 0, cost: -cost });
+      }
+      solve(s, t, maxFlowLimit = Infinity) {
+        let flow = 0, cost = 0;
+        const dist = new Array(this.n);
+        const parentNode = new Array(this.n);
+        const parentEdge = new Array(this.n);
+        const inQueue = new Array(this.n);
+
+        while (flow < maxFlowLimit) {
+          dist.fill(Infinity);
+          inQueue.fill(false);
+          dist[s] = 0;
+          const queue = [s];
+          inQueue[s] = true;
+
+          for (let head = 0; head < queue.length; head++) {
+            const u = queue[head];
+            inQueue[u] = false;
+            for (let i = 0; i < this.graph[u].length; i++) {
+              const e = this.graph[u][i];
+              if (e.cap > 0 && dist[u] + e.cost < dist[e.to]) {
+                dist[e.to] = dist[u] + e.cost;
+                parentNode[e.to] = u;
+                parentEdge[e.to] = i;
+                if (!inQueue[e.to]) {
+                  queue.push(e.to);
+                  inQueue[e.to] = true;
+                }
+              }
+            }
+          }
+
+          if (dist[t] === Infinity) break;
+
+          let push = maxFlowLimit - flow;
+          for (let v = t; v !== s; v = parentNode[v]) {
+            const u = parentNode[v];
+            const e = this.graph[u][parentEdge[v]];
+            push = Math.min(push, e.cap);
+          }
+
+          for (let v = t; v !== s; v = parentNode[v]) {
+            const u = parentNode[v];
+            const e = this.graph[u][parentEdge[v]];
+            e.cap -= push;
+            this.graph[v][e.rev].cap += push;
+            cost += push * e.cost;
+          }
+          flow += push;
+        }
+        return { flow, cost };
+      }
+    }
+
+    function evaluateSessionVector(students, kVec) {
+      const N = students.length;
+      const M = SOUS_CHAMPS.length; // 10
+      // Nœuds :
+      // 0 = Source
+      // 1..N = Élèves
+      // N+1 .. N+5N = (Élève i, Champ g)
+      // N+5N+1 .. N+5N+10 = Sous-champs
+      // N+5N+11 = Puits
+      const SRC = 0;
+      const STU_OFFSET = 1;
+      const GRP_OFFSET = 1 + N;
+      const SUB_OFFSET = 1 + 6 * N;
+      const SNK = SUB_OFFSET + M;
+
+      const mcmf = new MinCostMaxFlow(SNK + 1);
+      const BIG_M = 500000;
+
+      for (let i = 0; i < N; i++) {
+        mcmf.addEdge(SRC, STU_OFFSET + i, 3, 0);
+        for (let g = 0; g < 5; g++) {
+          mcmf.addEdge(STU_OFFSET + i, GRP_OFFSET + i * 5 + g, 1, 0);
+        }
+        const voeux = students[i].voeux;
+        for (let r = 0; r < voeux.length; r++) {
+          const code = voeux[r];
+          const subIdx = SOUS_CHAMPS.findIndex(s => s.code === code);
+          const champIdx = Number(SUB_MAP[code].champ) - 1;
+          const prefCost = (r + 1) * (r + 1);
+          mcmf.addEdge(GRP_OFFSET + i * 5 + champIdx, SUB_OFFSET + subIdx, 1, prefCost);
+        }
+      }
+
+      let totalMinReq = 0;
+      for (let j = 0; j < M; j++) {
+        const k = kVec[j];
+        if (k === 0) continue;
+        const minCap = 28 * k;
+        const extraCap = 7 * k;
+        totalMinReq += minCap;
+        // Arête obligatoire pour garantir >= 28 par classe ouverte
+        mcmf.addEdge(SUB_OFFSET + j, SNK, minCap, -BIG_M);
+        // Arête tampon jusqu'à 35 par classe ouverte
+        mcmf.addEdge(SUB_OFFSET + j, SNK, extraCap, 0);
+      }
+
+      const res = mcmf.solve(SRC, SNK, 3 * N);
+      if (res.flow !== 3 * N) return null;
+
+      // Vérification que chaque sous-groupe ouvert a bien reçu >= 28 * k_j élèves
+      const subCounts = new Array(M).fill(0);
+      const studentAssignments = Array.from({ length: N }, () => []);
+
+      for (let i = 0; i < N; i++) {
+        for (let g = 0; g < 5; g++) {
+          const u = GRP_OFFSET + i * 5 + g;
+          for (const e of mcmf.graph[u]) {
+            if (e.to >= SUB_OFFSET && e.to < SNK && e.cap === 0) {
+              const subIdx = e.to - SUB_OFFSET;
+              subCounts[subIdx]++;
+              const code = SOUS_CHAMPS[subIdx].code;
+              const rank = students[i].voeux.indexOf(code) + 1;
+              studentAssignments[i].push({ code, rank });
+            }
+          }
+        }
+      }
+
+      for (let j = 0; j < M; j++) {
+        if (subCounts[j] < 28 * kVec[j] || subCounts[j] > 35 * kVec[j]) {
+          return null;
+        }
+      }
+
+      const realPrefCost = res.cost + totalMinReq * BIG_M;
+      return { realPrefCost, subCounts, studentAssignments, kVec: [...kVec] };
+    }
+
+    function solve12Classes(students) {
+      const N = students.length;
+      if (N < 112 || N > 140) {
+        return { error: `Effectif actuel : ${N} élèves. Pour ouvrir 12 classes entre 28 et 35 élèves, il faut entre 112 et 140 inscrits.` };
+      }
+
+      // 1. Calculer le score de popularité pondéré pour initialiser les 12 sessions
+      const scores = SOUS_CHAMPS.map((sub, idx) => {
+        let sc = 0;
+        students.forEach(st => {
+          const r = st.voeux.indexOf(sub.code);
+          if (r !== -1) sc += (11 - r) * (r < 3 ? 2 : 1);
+        });
+        return { idx, code: sub.code, maxSessions: sub.maxSessions, sc };
+      });
+
+      // Initialisation gloutonne de 12 sessions respectant les quotas maxSessions et max 4 sessions par Champ
+      const kVec = new Array(10).fill(0);
+      const champSessions = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 };
+      const maxPerChamp = Math.floor(N / 28);
+
+      for (let step = 0; step < 12; step++) {
+        let bestIdx = -1;
+        let bestRatio = -1;
+        scores.forEach(item => {
+          const ch = SUB_MAP[item.code].champ;
+          if (kVec[item.idx] < item.maxSessions && champSessions[ch] < maxPerChamp) {
+            const ratio = item.sc / (kVec[item.idx] + 1);
+            if (ratio > bestRatio) {
+              bestRatio = ratio;
+              bestIdx = item.idx;
+            }
+          }
+        });
+        if (bestIdx !== -1) {
+          kVec[bestIdx]++;
+          champSessions[SUB_MAP[SOUS_CHAMPS[bestIdx].code].champ]++;
+        }
+      }
+
+      let bestSol = evaluateSessionVector(students, kVec);
+
+      // Recherche locale (échange de sessions +1 / -1) pour minimiser le coût de préférence
+      let improved = true;
+      let guard = 0;
+      while (improved && guard < 40) {
+        improved = false;
+        guard++;
+        const baseVec = bestSol ? bestSol.kVec : kVec;
+        for (let addIdx = 0; addIdx < 10; addIdx++) {
+          if (baseVec[addIdx] >= SOUS_CHAMPS[addIdx].maxSessions) continue;
+          for (let remIdx = 0; remIdx < 10; remIdx++) {
+            if (addIdx === remIdx || baseVec[remIdx] <= 0) continue;
+            const candidate = [...baseVec];
+            candidate[addIdx]++;
+            candidate[remIdx]--;
+            const sol = evaluateSessionVector(students, candidate);
+            if (sol && (!bestSol || sol.realPrefCost < bestSol.realPrefCost)) {
+              bestSol = sol;
+              improved = true;
+            }
+          }
+        }
+      }
+
+      if (!bestSol) {
+        return { error: "Aucune configuration à 12 classes valide trouvée pour ce jeu de bulletins." };
+      }
+
+      // Découpage équilibré des effectifs de chaque sous-champ en k_j classes entre 28 et 35
+      const classesOut = [];
+      for (let j = 0; j < 10; j++) {
+        const k = bestSol.kVec[j];
+        if (k === 0) continue;
+        const sub = SOUS_CHAMPS[j];
+
+        // Récupérer tous les élèves affectés à ce sous-champ, triés par meilleur rang de vœu
+        const enrolled = [];
+        students.forEach((st, i) => {
+          const found = bestSol.studentAssignments[i].find(a => a.code === sub.code);
+          if (found) {
+            enrolled.push({ student: st, rank: found.rank });
+          }
+        });
+        enrolled.sort((a, b) => a.rank - b.rank);
+
+        const baseSize = Math.floor(enrolled.length / k);
+        const remainder = enrolled.length % k;
+        let cursor = 0;
+
+        for (let s = 0; s < k; s++) {
+          const size = baseSize + (s < remainder ? 1 : 0);
+          const slice = enrolled.slice(cursor, cursor + size);
+          cursor += size;
+          classesOut.push({
+            id: `${sub.code}-G${s + 1}`,
+            code: sub.code,
+            champ: sub.champ,
+            nom: k > 1 ? `${sub.nom} (Groupe ${s + 1}/${k})` : sub.nom,
+            members: slice
+          });
+        }
+      }
+
+      return { solution: bestSol, classes: classesOut };
+    }
+
+    // =========================================================================
+    // AFFICHAGE DES 12 CLASSES, AUDIT & EXPORT CSV
+    // =========================================================================
+    document.getElementById("btnCompute12").onclick = () => {
+      const alertBox = document.getElementById("solverAlert");
+      const metricsBox = document.getElementById("solverMetrics");
+      const classesGrid = document.getElementById("classesGrid");
+      alertBox.classList.add("hidden");
+      metricsBox.classList.add("hidden");
+      classesGrid.innerHTML = "";
+
+      const res = solve12Classes(allVotes);
+      if (res.error) {
+        alertBox.textContent = res.error;
+        alertBox.className = "mb-4 p-3 rounded-lg bg-rose-50 border border-rose-300 text-rose-800 text-xs font-medium";
+        alertBox.classList.remove("hidden");
+        return;
+      }
+
+      lastSolution = res;
+      document.getElementById("btnExportCSV").disabled = false;
+
+      // Calcul des statistiques de satisfaction
+      let top3Count = 0;
+      let totalAssignments = 0;
+      res.solution.studentAssignments.forEach(list => {
+        list.forEach(a => {
+          totalAssignments++;
+          if (a.rank <= 3) top3Count++;
+        });
+      });
+      const top3Pct = ((top3Count / totalAssignments) * 100).toFixed(1);
+
+      metricsBox.classList.remove("hidden");
+      metricsBox.innerHTML = `
+        <div class="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+          <div class="text-[11px] text-emerald-700 font-semibold">Classes créées</div>
+          <div class="text-xl font-extrabold text-emerald-900">${res.classes.length} / 12</div>
+        </div>
+        <div class="p-3 rounded-lg bg-indigo-50 border border-indigo-200">
+          <div class="text-[11px] text-indigo-700 font-semibold">Menu Idéal (Top 3) obtenu</div>
+          <div class="text-xl font-extrabold text-indigo-900">${top3Pct} %</div>
+        </div>
+        <div class="p-3 rounded-lg bg-slate-50 border border-slate-200">
+          <div class="text-[11px] text-slate-500 font-semibold">Effectif min / max</div>
+          <div class="text-xl font-extrabold text-slate-800">
+            ${Math.min(...res.classes.map(c => c.members.length))} – ${Math.max(...res.classes.map(c => c.members.length))}
+          </div>
+        </div>
+        <div class="p-3 rounded-lg bg-slate-50 border border-slate-200">
+          <div class="text-[11px] text-slate-500 font-semibold">Conformité contraintes</div>
+          <div class="text-xl font-extrabold text-emerald-700">100 % OK</div>
+        </div>
+      `;
+
+      res.classes.forEach((cls, idx) => {
+        const card = document.createElement("div");
+        card.className = "border border-slate-200 rounded-xl p-4 bg-slate-50/50 flex flex-col";
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2 mb-2">
+            <div>
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded border badge-champ-${cls.champ}">Champ ${cls.champ}</span>
+              <h3 class="font-bold text-sm text-slate-900 mt-1">Classe ${idx + 1} : ${cls.nom}</h3>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">
+              ${cls.members.length}/35
+            </span>
+          </div>
+          <div class="mt-2 flex-1 max-h-48 overflow-y-auto divide-y divide-slate-200/70 bg-white rounded-lg border border-slate-200 px-2.5 py-1 text-xs">
+            ${cls.members.map(m => `
+              <div class="py-1 flex items-center justify-between">
+                <span class="font-medium text-slate-700">${m.student.nom} ${m.student.prenom} <span class="text-slate-400">(${m.student.classe})</span></span>
+                <span class="text-[11px] font-bold ${m.rank <= 3 ? 'text-indigo-600' : 'text-slate-500'}">Vœu #${m.rank}</span>
+              </div>
+            `).join("")}
+          </div>
+        `;
+        classesGrid.appendChild(card);
+      });
+
+      renderAuditTab();
+    };
+
+    function renderAuditTab() {
+      const auditList = document.getElementById("auditList");
+      if (!lastSolution) return;
+      auditList.innerHTML = "";
+
+      allVotes.forEach((st, i) => {
+        const assigned = lastSolution.solution.studentAssignments[i].sort((a, b) => a.rank - b.rank);
+        const div = document.createElement("div");
+        div.className = "p-3 rounded-lg border border-slate-200 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2 text-xs";
+        div.innerHTML = `
+          <div>
+            <strong class="text-slate-900">${st.nom} ${st.prenom}</strong>
+            <span class="text-slate-500 ml-1">(${st.classe})</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${assigned.map(a => `
+              <span class="px-2.5 py-1 rounded-md font-semibold ${
+                a.rank <= 3 ? "bg-indigo-100 text-indigo-900 border border-indigo-200" : "bg-emerald-100 text-emerald-900 border border-emerald-200"
+              }">
+                ${SUB_MAP[a.code].nom} (Vœu #${a.rank})
+              </span>
+            `).join("")}
+          </div>
+        `;
+        auditList.appendChild(div);
+      });
+    }
+
+    document.getElementById("btnExportCSV").onclick = () => {
+      if (!lastSolution) return;
+      const lines = ["Classe_EPS;Sous_Champ;Champ;Nom;Prenom;Classe_Lycee;Rang_Voeu"];
+      lastSolution.classes.forEach((cls, idx) => {
+        cls.members.forEach(m => {
+          lines.push(`"Classe ${idx + 1} - ${cls.nom}";"${cls.code}";"Champ ${cls.champ}";"${m.student.nom}";"${m.student.prenom}";"${m.student.classe}";"${m.rank}"`);
+        });
+      });
+      const blob = new Blob(["﻿" + lines.join("
+")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "repartition_12_classes_eps.csv";
+      a.click();
+    };
+
+    // Gestion des onglets
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab-btn").forEach(b => {
+          b.className = "tab-btn px-4 py-2 rounded-lg text-xs font-bold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50";
+        });
+        btn.className = "tab-btn px-4 py-2 rounded-lg text-xs font-bold bg-indigo-900 text-white";
+        document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+        document.getElementById(btn.dataset.tab).classList.remove("hidden");
+      };
+    });
+
+    initAdmin();
+  </script>
+</body>
+</html>
