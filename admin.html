@@ -894,8 +894,7 @@
           lines.push(`"Classe ${idx + 1} - ${cls.nom}";"${cls.code}";"Champ ${cls.champ}";"${m.student.nom}";"${m.student.prenom}";"${m.student.classe}";"${m.rank}"`);
         });
       });
-      const blob = new Blob(["﻿" + lines.join("
-")], { type: "text/csv;charset=utf-8;" });
+      const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
